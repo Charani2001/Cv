@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CV Screening Dashboard</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --gap: 10px;
+    --color-text-primary: #111;
+    --color-text-secondary: #666;
+    --color-background-primary: #fff;
+    --color-background-secondary: #f5f5f5;
+    --color-border-primary: #bbb;
+    --color-border-secondary: #ddd;
+    --color-border-tertiary: #e8e8e8;
+    --border-radius-lg: 12px;
+    --border-radius-md: 8px;
+  }
+  html, body { height: 100%; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f9f9f9; }
+
+  /* ── PAGES ── */
+  #page-dashboard,
+  #page-preview {
+    position: fixed;
+    inset: 0;
+    transition: transform 0.38s cubic-bezier(.4,0,.2,1), opacity 0.38s ease;
+    will-change: transform, opacity;
+  }
+
+  /* Dashboard: visible by default */
+  #page-dashboard {
+    overflow-y: auto;
+    padding: 24px;
+    background: #f9f9f9;
+    transform: translateX(0);
+    opacity: 1;
+    z-index: 1;
+  }
+  #page-dashboard.slide-out {
+    transform: translateX(-60px);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Preview: hidden off-screen to the right */
+  #page-preview {
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    transform: translateX(100%);
+    opacity: 0;
+    z-index: 2;
+  }
+  #page-preview.slide-in {
+    transform: translateX(0);
+    opacity: 1;
+  }
+
+  /* ── DASHBOARD STYLES ── */
+  h2.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
+
+  .top-bar { display:flex; align-items:center; justify-content:space-between; padding-bottom:1rem; flex-wrap:wrap; gap:8px; }
+  .top-bar h3 { font-size:17px; font-weight:500; color:var(--color-text-primary); }
+
+  .summary-bar { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:1.25rem; }
+  .stat { background:var(--color-background-secondary); border-radius:var(--border-radius-md); padding:10px 14px; }
+  .stat-num { font-size:22px; font-weight:500; }
+  .stat-lbl { font-size:11px; color:var(--color-text-secondary); margin-top:2px; }
+
+  .filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:1rem; }
+  .filter-btn { font-size:12px; padding:4px 12px; border-radius:20px; border:0.5px solid var(--color-border-secondary); background:transparent; cursor:pointer; color:var(--color-text-secondary); transition:all 0.15s; }
+  .filter-btn.active { background:var(--color-background-secondary); color:var(--color-text-primary); border-color:var(--color-border-primary); }
+
+  .candidate-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:var(--gap); }
+
+  .card { background:var(--color-background-primary); border:0.5px solid var(--color-border-tertiary); border-radius:var(--border-radius-lg); padding:14px 16px; transition:border-color 0.15s, box-shadow 0.15s; display:flex; flex-direction:column; }
+  .card:hover { border-color:var(--color-border-primary); box-shadow:0 2px 12px rgba(0,0,0,0.07); }
+  .card.top     { border-left:3px solid #1D9E75; }
+  .card.consider{ border-left:3px solid #BA7517; }
+  .card.weak    { border-left:3px solid #E24B4A; }
+
+  .card-header { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px; }
+  .card-name  { font-size:14px; font-weight:500; color:var(--color-text-primary); }
+  .card-title { font-size:12px; color:var(--color-text-secondary); margin-top:2px; }
+
+  .score-pill { font-size:13px; font-weight:500; padding:2px 10px; border-radius:20px; white-space:nowrap; flex-shrink:0; }
+  .score-high { background:#E1F5EE; color:#0F6E56; }
+  .score-mid  { background:#FAEEDA; color:#854F0B; }
+  .score-low  { background:#FCEBEB; color:#A32D2D; }
+
+  .card-reason { font-size:12px; color:var(--color-text-secondary); margin:8px 0; line-height:1.5; flex:1; }
+
+  .tags { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:10px; }
+  .tag  { font-size:10px; padding:2px 7px; border-radius:10px; background:#E1F5EE; color:#0F6E56; }
+
+  .btn-view-cv {
+    display:flex; align-items:center; justify-content:center; gap:6px;
+    width:100%; padding:8px 0; border-radius:8px; border:none;
+    font-size:12px; font-weight:500; cursor:pointer; transition:all 0.15s; margin-top:auto;
+  }
+  .btn-view-cv.has-link { background:#111; color:#fff; }
+  .btn-view-cv.has-link:hover { background:#333; }
+  .btn-view-cv.no-link { background:var(--color-background-secondary); color:#bbb; cursor:not-allowed; border:1px dashed var(--color-border-secondary); }
+
+  .empty  { text-align:center; color:var(--color-text-secondary); font-size:13px; padding:2rem; }
+  .hidden { display:none; }
+
+  /* ── PREVIEW PAGE STYLES ── */
+  .preview-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 20px;
+    border-bottom: 1px solid #eee;
+    background: #fff;
+    flex-shrink: 0;
+    gap: 12px;
+  }
+  .preview-topbar-left { display:flex; align-items:center; gap:12px; min-width:0; }
+
+  .btn-back {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--color-border-secondary);
+    background: #fff;
+    color: var(--color-text-primary);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s, border-color 0.15s;
+    flex-shrink: 0;
+  }
+  .btn-back:hover { background: #f5f5f5; border-color: #bbb; }
+
+  .preview-candidate-name  { font-size: 15px; font-weight: 600; color: #111; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .preview-candidate-title { font-size: 11px; color: #888; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  .preview-topbar-right { display:flex; align-items:center; gap:8px; flex-shrink:0; }
+  .preview-score-pill { font-size:13px; font-weight:500; padding:3px 12px; border-radius:20px; }
+
+  .btn-open-tab {
+    display: flex; align-items: center; gap: 5px;
+    padding: 7px 13px; border-radius: 8px;
+    border: 1px solid var(--color-border-secondary);
+    background: #fff; color: #444;
+    font-size: 12px; font-weight: 500; cursor: pointer;
+    white-space: nowrap; transition: background 0.15s;
+  }
+  .btn-open-tab:hover { background: #f5f5f5; }
+
+  .preview-body { flex: 1; overflow: hidden; background: #f0f0f0; }
+  .preview-body iframe { width:100%; height:100%; border:none; display:block; }
+
+  /* Loading state */
+  .preview-loading {
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    height: 100%; gap: 14px; color: #999;
+  }
+  .spinner {
+    width: 36px; height: 36px;
+    border: 3px solid #e0e0e0;
+    border-top-color: #1D9E75;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════ DASHBOARD PAGE ══ -->
+<div id="page-dashboard">
+  <h2 class="sr-only">CV screening dashboard for Junior Finance Executive at Ceylon Media Holdings</h2>
+
+  <div class="top-bar">
+    <h3>Junior Finance Executive — CV Shortlist</h3>
+    <span style="font-size:12px;color:var(--color-text-secondary);">34 applications reviewed</span>
+  </div>
+
+  <div class="summary-bar">
+    <div class="stat"><div class="stat-num" style="color:#0F6E56">9</div><div class="stat-lbl">Strong fit</div></div>
+    <div class="stat"><div class="stat-num" style="color:#854F0B">12</div><div class="stat-lbl">Consider</div></div>
+    <div class="stat"><div class="stat-num" style="color:#A32D2D">13</div><div class="stat-lbl">Weak fit</div></div>
+  </div>
+
+  <div class="filters">
+    <button class="filter-btn active" onclick="filter('all',this)">All (34)</button>
+    <button class="filter-btn" onclick="filter('top',this)">Strong fit (9)</button>
+    <button class="filter-btn" onclick="filter('consider',this)">Consider (12)</button>
+    <button class="filter-btn" onclick="filter('weak',this)">Weak fit (13)</button>
+  </div>
+
+  <div class="candidate-grid" id="grid"></div>
+  <div class="empty hidden" id="empty">No candidates in this category</div>
+</div>
+
+<!-- ══════════════════════════════════════ PREVIEW PAGE ══ -->
+<div id="page-preview">
+  <div class="preview-topbar">
+    <div class="preview-topbar-left">
+      <button class="btn-back" onclick="closePreview()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        Back to Dashboard
+      </button>
+      <div style="min-width:0;">
+        <div class="preview-candidate-name"  id="previewName"></div>
+        <div class="preview-candidate-title" id="previewTitle"></div>
+      </div>
+    </div>
+    <div class="preview-topbar-right">
+      <span class="preview-score-pill score-high" id="previewScore"></span>
+      <button class="btn-open-tab" onclick="openInTab()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+        Open in new tab
+      </button>
+    </div>
+  </div>
+  <div class="preview-body" id="previewBody">
+    <div class="preview-loading" id="previewLoading">
+      <div class="spinner"></div>
+      <span style="font-size:13px;">Loading CV…</span>
+    </div>
+    <iframe id="previewFrame" src="" title="CV Preview" style="display:none;"
+      onload="document.getElementById('previewLoading').style.display='none'; this.style.display='block';">
+    </iframe>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════
+//  CANDIDATE DATA  —  Google Drive links already filled in
+// ══════════════════════════════════════════════════════════
+const candidates = [
+
+  // ── STRONG FIT ────────────────────────────────────────
+  { name:"Sanduni Rajapaksha",     tier:"top",     score:92,
+    title:"Finance Graduate | AAT | CA (Reading)",
+    cvLink:"https://drive.google.com/file/d/1kcNjOiDgYmDV3j3w6HGbN-_37zRXtwxy/view?usp=sharing",
+    reason:"Directly targets this exact role. AAT qualified, BSc Food Business Mgmt, ICASL Corporate level. Skills match perfectly: AP/AR, petty cash, invoicing, record management, payroll. Immediate availability.",
+    tags:["AAT qualified","CA reading","AP/AR","petty cash","invoicing","payroll","immediate"] },
+
+  { name:"Chetha Kasundi",         tier:"top",     score:90,
+    title:"Account Assistant | AAT (MAAT) | BM Hons Reading",
+    cvLink:"https://drive.google.com/file/d/1wGuv6vNLLNQ1i1AAae8ruygE13fA1zlw/view?usp=drive_link",
+    reason:"MAAT qualified, BM Hons in Acc & Finance (NSBM), reading CA Corporate level. Current part-time accounting role with AP/AR, bank recon, financial reporting. Excel & Power BI proficient.",
+    tags:["MAAT","CA reading","AP/AR","bank recon","Excel/PowerBI","ERP"] },
+
+  { name:"Kaveesha Thidarshi",     tier:"top",     score:88,
+    title:"Accounts Executive | AAT | 4+ yrs experience",
+    cvLink:"https://drive.google.com/file/d/1m3vIngDcZjLLRikl6GEZZAfLJPS1zipq/view?usp=sharing",
+    reason:"4+ years hands-on in AP/AR, petty cash, invoicing, ledger management, payroll review. Currently at Paradise Road Group. AAT qualified. Directly relevant experience matching all key responsibilities.",
+    tags:["AAT","4yr exp","petty cash","AP/AR","invoicing","payroll"] },
+
+  { name:"Sithija Akash",          tier:"top",     score:86,
+    title:"Accounts Assistant | Hayleys Group",
+    cvLink:"https://drive.google.com/file/d/1GcsHHynY_DI6SUs9VV935XL3IqHqSezc/view?usp=sharing",
+    reason:"Current role at South Asia Textile (Hayleys Group). AP/AR, invoicing, payroll, petty cash, bank reconciliations. 3+ years total experience. Reading Higher Diploma in Business Finance (Kelaniya).",
+    tags:["Hayleys Group","AP/AR","petty cash","payroll","invoicing","3yr exp"] },
+
+  { name:"Rashini Wickramasinghe", tier:"top",     score:84,
+    title:"Operation Assistant | HND Accountancy (SLIATE)",
+    cvLink:"https://drive.google.com/file/d/1Xq78xAZc96nxzhCNhtE8Hqudv2bFpN91/view?usp=sharing",
+    reason:"HND Accountancy at SLIATE. Experience in insurance operations (payment processing, financial records), NSB banking intern, SAGE 50 proficient. Strong documentation and fast-paced environment skills.",
+    tags:["HND Acc","SAGE50","payment processing","bank records","documentation"] },
+
+  { name:"Kaveesha Jayakody",      tier:"top",     score:83,
+    title:"Finance Associate | BBA (Reading) | CA Business Level",
+    cvLink:"https://drive.google.com/file/d/1sKoNc7FFZZ_rSl3XmTrZFLNnNGGGmORC/view?usp=sharing",
+    reason:"Currently handling SAP/MYOB ERP, AP/AR, VAT/SSCL, payroll (EPF/ETF), cheque registers, cash flow monitoring. Real finance executive experience matching the JD closely.",
+    tags:["SAP","MYOB","AP/AR","payroll","VAT","cash flow","CA"] },
+
+  { name:"Nirasha Thilakshi",      tier:"top",     score:81,
+    title:"Accounts Assistant | BM Hons Reading (NSBM)",
+    cvLink:"https://drive.google.com/file/d/1wWdYtwCsPQyZzzaZ5EBSqJEiAWiflWKN/view?usp=sharing",
+    reason:"Accounts Assistant at SRL Mobile (Mar 2025–Apr 2026) and prior event management agency. Daily cash balancing, sales outstanding reports, income/expense sheets, salary sheets. AAT Level 1.",
+    tags:["accounts assistant","cash balancing","salary sheets","reports","AAT"] },
+
+  { name:"Thakshila Kumari",       tier:"top",     score:80,
+    title:"Finance Intern (CAL) | BBA Hons FinMgmt (Jaffna)",
+    cvLink:"https://drive.google.com/file/d/1U5tKIWGNvaS36b4x7vZfauiZx0ku1Urj/view?usp=sharing",
+    reason:"BBA Hons Financial Management at Jaffna (GPA 3.2), CA reading. 6-month finance intern at Capital Alliance. Bank reconciliations, AP booking, payment settlements, documentation. Finance-focused degree.",
+    tags:["BBA FinMgmt","CA reading","bank recon","AP","documentation","CAL intern"] },
+
+  { name:"Wahithul Kani",          tier:"top",     score:79,
+    title:"BBA Hons Final Year | Finance Executive (Unilever)",
+    cvLink:"https://drive.google.com/file/d/1waFt5GdCMi1UMEpQQEWguMJcFx2ME-Rc/view?usp=sharing",
+    reason:"Worked as Finance Executive at Unilever HQ (6 months). Accounts Executive at hotel. Handles payments, PO/PR, invoice analysis, financial reports. BBA Hons at Ruhuna. Trilingual.",
+    tags:["Unilever exp","BBA","invoice analysis","payments","financial reports"] },
+
+  // ── CONSIDER ──────────────────────────────────────────
+  { name:"Bilal Fahmy",            tier:"consider", score:74,
+    title:"ACCA Finalist | International Business & Finance Grad",
+    cvLink:"https://drive.google.com/file/d/1MexxuAG_7eKWFGdgukbvPkmoUdk7uygI/view?usp=drive_link",
+    reason:"ACCA finalist, UWS graduate. Process Analyst at HCL Tech (invoices, SAP S/4HANA, financial reports). Strong finance background but recent roles are varied (freelance writing, email marketing).",
+    tags:["ACCA finalist","SAP S/4HANA","invoicing","financial reports"] },
+
+  { name:"Swedha Jeyakumar",       tier:"consider", score:72,
+    title:"Accounts Administrator | BSc Acc & Finance (Reading)",
+    cvLink:"https://drive.google.com/file/d/1rY39sRmAo2hBDW0nVwG2_ugqp559ZetU/view?usp=sharing",
+    reason:"1 year as Accounts Administrator (AP/AR, financial statements, invoice records). Reading BSc Hons Acc & Finance + AAT Level 2. Relevant but limited experience duration.",
+    tags:["accounts admin","AP/AR","invoicing","BSc reading","AAT"] },
+
+  { name:"Rishidaran Premkumar",   tier:"consider", score:71,
+    title:"Assistant Accountant | 2 yrs pharma experience",
+    cvLink:"https://drive.google.com/file/d/13vyYwvbH-ZuAvO_SiKZr_f5ZVd_G2l-p/view?usp=sharing",
+    reason:"2 years in pharmaceutical finance: cash book, petty cash, AP/AR, QuickBooks, bank recon. Diploma/certificate level qualifications. Experience aligns but academic credentials are below preferred.",
+    tags:["AP/AR","petty cash","QuickBooks","bank recon","2yr exp"] },
+
+  { name:"K. Midhusha",            tier:"consider", score:70,
+    title:"Acc & Finance Graduate | CA Executive (Reading)",
+    cvLink:"https://drive.google.com/file/d/1hzXY64V94gfdq5P_F2vP_vfYcc34yJmV/view?usp=sharing",
+    reason:"BSc Hons Acc & Finance completed (Eastern University). CA Executive level reading. Recent intern at Hirdaramani (invoice/payment verification, payroll reports). Good academic credentials.",
+    tags:["BSc Acc & Finance","CA","invoice","payroll","intern"] },
+
+  { name:"Abbeedha Booso",         tier:"consider", score:68,
+    title:"Accounting & Finance Assistant | AAT Student",
+    cvLink:"https://drive.google.com/file/d/1TQpknImuEyehalILMh7-FzHO6DFCjLVn/view?usp=drive_link",
+    reason:"Data entry at Lanka Seagull (invoices, financial records). AAT Level 1 completed, Level 2 in progress. A/L in Accounting. Entry-level but strong orientation and AAT path.",
+    tags:["AAT","data entry","invoices","financial records","entry level"] },
+
+  { name:"Samudra Lakshani",       tier:"consider", score:67,
+    title:"Digital Finance Intern (Alliance Finance) | BComm Hons",
+    cvLink:"https://drive.google.com/file/d/13UvpMmsRSTBnoIi6pZOlfQlL_tWOTayJ/view?usp=sharing",
+    reason:"BComm Hons at Jayewardenepura. Current Digital Finance Intern at Alliance Finance. SAP ERP, IABF qualified. Academic focus but gaining practical exposure.",
+    tags:["BComm","SAP","Alliance Finance intern","IABF"] },
+
+  { name:"Savidu Ruchira",         tier:"consider", score:66,
+    title:"BSc Acc & Finance (Plymouth/NSBM) | Finance Intern",
+    cvLink:"https://drive.google.com/file/d/1dMEocNKohbtmJynn_aKmibuu_-c_3zX-/view?usp=sharing",
+    reason:"BSc Acc & Finance (Plymouth/NSBM). Finance Intern at Hirdaramani (cycle audits, budgets, expense provisions). Peoples Bank intern. Recent graduate seeking entry position.",
+    tags:["BSc Acc & Finance","Hirdaramani intern","budgets","cycle audits"] },
+
+  { name:"Malshi Chamoda",         tier:"consider", score:62,
+    title:"Junior Associate (Hemas) | HND Business Mgmt",
+    cvLink:"https://drive.google.com/file/d/11Kcjoe2pRJHp3WCfvB_TBnmqJ88_HbB2/view?usp=sharing",
+    reason:"Junior Associate AP/AR at Hemas Holdings (COE). SAP experience. HND Business Mgmt (NIBM). Relevant recent experience but degree is general management.",
+    tags:["Hemas","SAP","AP/AR","HND Business Mgmt"] },
+
+  { name:"Mohamed Farhath",        tier:"consider", score:61,
+    title:"CA Student | Bookkeeper (Work Master)",
+    cvLink:"https://drive.google.com/file/d/1Ra3oIx1x7whOJFvJyZyUp03V0VfLjsxD/view?usp=sharing",
+    reason:"CA Sri Lanka Business Level I done, Level II reading. Bookkeeper with petty cash management, daily sales reports. O/L results modest, A/L single C. Young but CA path is promising.",
+    tags:["CA reading","bookkeeper","petty cash","daily reports"] },
+
+  { name:"Latchuman Tilakshini",   tier:"consider", score:60,
+    title:"Audit Trainee (AG Sarma) | BBA Hons (EUSL) Final Year",
+    cvLink:"https://drive.google.com/file/d/1oOSsVFignhQvlBoxbR8A0GP5_uMDAJxy/view?usp=sharing",
+    reason:"Audit trainee at CA firm. BBA Business Admin (Eastern University). CA Business Level 2 reading. Audit-focused so far; finance operations exposure limited but CA path relevant.",
+    tags:["BBA","CA reading","audit trainee","VAT/SSCL"] },
+
+  { name:"Malshi Vidyani",         tier:"consider", score:59,
+    title:"Finance Intern (Frella Intl) | BBA FinMgmt (Jaffna)",
+    cvLink:"https://drive.google.com/file/d/1nu_TVZf4Drr8wlYVW4UVkYIxcIg8TCHT/view?usp=sharing",
+    reason:"Finance Intern at Frella International: AP/AR, invoices, bank recon, ERP. BBA FinMgmt at Jaffna (3.5 GPA, 2nd Upper). CA Corporate reading. Relevant internship but no full-time finance experience.",
+    tags:["BBA FinMgmt","AP/AR","ERP intern","CA","bank recon"] },
+
+  { name:"Thayalan Sajeevan",      tier:"consider", score:58,
+    title:"Accountant & Stock Keeper | 2+ yrs experience",
+    cvLink:"https://drive.google.com/file/d/1wd1u_7y8qbprWmcyJqTxBjE1hhDSFiKS/view?usp=sharing",
+    reason:"2+ years as accountant/stock keeper. Financial records, invoices, monthly summaries, inventory. A/L private results (3C). No formal finance qualification, but practical accounting experience.",
+    tags:["accountant","invoices","stock management","financial records"] },
+
+  // ── WEAK FIT ──────────────────────────────────────────
+  { name:"Dinusha Priyanka",       tier:"weak",    score:52,
+    title:"BSc Finance Special (Final Year) | CIMA Operational",
+    cvLink:"https://drive.google.com/file/d/1vqkKzdM2lZGLa3kH3lno1nTa60s_gWv2/view?usp=drive_link",
+    reason:"Island rank 15 in A/Ls. BSc Finance at Jayewardenepura (final year). CIMA Operational, CA Business Level. Internship at People's Bank. Strong academic credentials but profile is overqualified/mismatch for junior exec role.",
+    tags:["BSc Finance","CIMA","CA","bank intern"] },
+
+  { name:"Pawani Vihanga Bandara", tier:"weak",    score:50,
+    title:"Accounting & Finance UG (NSBM) | CA Business Level",
+    cvLink:"https://drive.google.com/file/d/1l5dkNHD7QXbSQSYdFu9zQ_-rosUtfg59/view?usp=sharing",
+    reason:"Audit trainee at HAT Accountants. BM Hons Acc & Finance (NSBM). CA Business Level completed. Audit-focused experience rather than finance operations.",
+    tags:["BM Hons","CA","audit trainee","Excel/PowerBI"] },
+
+  { name:"Kasurika Sachinthani",   tier:"weak",    score:49,
+    title:"BComm Acc & Finance (Jaffna) | AAT Past Finalist",
+    cvLink:"https://drive.google.com/file/d/1L9x7aZwTfJOpodHo6xSv-ucWILqt31Ke/view?usp=sharing",
+    reason:"BComm Acc & Finance graduate (Jaffna, 2nd Lower). Trainee at Sri Lanka Customs (financial docs, CIGAS system). AAT past finalist. Customs-focused experience may not align with media company finance.",
+    tags:["BComm","AAT","CA Business","customs intern"] },
+
+  { name:"Hasshwanti Sivakumar",   tier:"weak",    score:48,
+    title:"Finance Intern FP&A (WSO2) | ACCA Skills Level",
+    cvLink:"https://drive.google.com/file/d/16vwhx1dlmrcFWwR7to8hCXTLDHlYK7Ge/view?usp=sharing",
+    reason:"Finance intern at WSO2 (FP&A, NetSuite, Salesforce, Excel). ACCA skills level. Strong tech-company finance exposure but role focus (FP&A, analytics) differs from this operational junior exec role.",
+    tags:["ACCA","WSO2 intern","FP&A","NetSuite","Salesforce"] },
+
+  { name:"Maneesha Jayani",        tier:"weak",    score:46,
+    title:"Supervising Associate (EY) | BSc Applied Acc 1st Class",
+    cvLink:"https://drive.google.com/file/d/11r3kZeiv9Y1Ibce3WGmngha04Wfibya0/view?usp=sharing",
+    reason:"Audit professional at EY. BSc Applied Accounting (First Class, SAB/CA). Significantly overqualified for a junior finance executive role; career trajectory is chartered accountancy, not finance operations.",
+    tags:["EY","audit","BSc 1st class","overqualified"] },
+
+  { name:"Piyumi Sewwandi",        tier:"weak",    score:45,
+    title:"BM Hons Acc & Finance (NSBM) | GPA 3.978",
+    cvLink:"https://drive.google.com/file/d/1FwNSpQckUApIX2T0zkRFESuqcoQbkZQG/view?usp=sharing",
+    reason:"Excellent GPA (3.978). Trainee Bank Teller at People's Bank. No finance operations experience. Strong academics but profile is more banking/academic than operational finance.",
+    tags:["BM Hons","GPA 3.978","bank teller","IBSL"] },
+
+  { name:"Parami Sharon",          tier:"weak",    score:43,
+    title:"BM Hons Acc & Finance (NSBM) | Undergraduate",
+    cvLink:"https://drive.google.com/file/d/1xoxGCGZ0E6j-pypKMUWO0PxvjbSR5tqP/view?usp=drive_link",
+    reason:"Reading BM Hons. No work experience listed. Projects and extracurricular only. A/L results good. Too early in career for this role.",
+    tags:["undergraduate","no work exp","BM Hons","fresher"] },
+
+  { name:"Samadhini Silva",        tier:"weak",    score:41,
+    title:"BM Hons Acc & Finance (NSBM) | CA Reading",
+    cvLink:"https://drive.google.com/file/d/19zJbactWL6AioaSgiGUWDQP-lJyM0mfc/view?usp=sharing",
+    reason:"CA Corporate level reading. No work experience beyond coursework and online courses. Academic profile is good but lacks the practical experience needed.",
+    tags:["undergraduate","CA reading","no exp","BM Hons"] },
+
+  { name:"Dinusha Madumali",       tier:"weak",    score:40,
+    title:"BSc Acc & Finance (Eastern) | CA Reading",
+    cvLink:"https://drive.google.com/file/d/12U-unBbU4OxwNwh4OTvJD6mtv2AeIRTp/view?usp=sharing",
+    reason:"BSc Acc & Finance at Eastern University. CA Business completed, Corporate reading. No listed work experience. Research focus. Academic profile only.",
+    tags:["BSc Acc & Finance","CA","no work exp","research"] },
+
+  { name:"Umair Nawfer",           tier:"weak",    score:38,
+    title:"AAT Level 1 | A/L Commerce (2024–25)",
+    cvLink:"https://drive.google.com/file/d/1vuK_Tn83Dq2Yglv2ApH61OUa37ovA2r7/view?usp=sharing",
+    reason:"Still sitting A/Ls (2024–25). AAT Level 1 only. No work experience. Too early stage for this position.",
+    tags:["AAT Level 1","student","no exp","A/L student"] },
+
+  { name:"Mayuran Sundaresan",     tier:"weak",    score:36,
+    title:"Senior Finance Executive (CBA) | SCM/Logistics focus",
+    cvLink:"https://drive.google.com/file/d/1iqrn1aVn5HtLH_WrMpw0FnBkdFp_1e73/view?usp=drive_link",
+    reason:"Experienced but in SCM, logistics, and supply chain finance. Over 6 years experience but in a different domain. Looking at operational finance/SCM roles, not junior exec.",
+    tags:["SCM focus","BBA OUSL","senior level","logistics"] },
+
+  { name:"Milinda Prabhath",       tier:"weak",    score:33,
+    title:"Financial Engineering UG (Kelaniya) | No work exp",
+    cvLink:"https://drive.google.com/file/d/14NAcsqHDzK72eJFFCqTrnaSmPdbbfUuA/view?usp=sharing",
+    reason:"Reading Financial Engineering at Kelaniya. No listed work experience. Very academic/technical degree focus (financial engineering) does not match operational finance role.",
+    tags:["Financial Engineering","undergraduate","no exp"] },
+];
+
+// ── Helpers ────────────────────────────────────────────────
+function scoreClass(s) {
+  return s >= 78 ? 'score-high' : s >= 55 ? 'score-mid' : 'score-low';
+}
+
+// Convert any Google Drive share link → embeddable preview URL
+function toEmbedUrl(url) {
+  if (!url) return url;
+  // Already a preview link
+  if (url.includes('/preview')) return url;
+  // /file/d/FILE_ID/view → /file/d/FILE_ID/preview
+  const m = url.match(/\/file\/d\/([^/\?]+)/);
+  if (m) return `https://drive.google.com/file/d/${m[1]}/preview`;
+  return url;
+}
+
+let currentLink = '';
+
+// ── Render dashboard cards ─────────────────────────────────
+function render(tier) {
+  const grid  = document.getElementById('grid');
+  const empty = document.getElementById('empty');
+  const list  = candidates.filter(c => tier === 'all' || c.tier === tier);
+
+  if (!list.length) { grid.innerHTML = ''; empty.classList.remove('hidden'); return; }
+  empty.classList.add('hidden');
+
+  grid.innerHTML = list.map((c, i) => {
+    const hasLink = !!(c.cvLink && c.cvLink.trim());
+    return `
+    <div class="card ${c.tier}">
+      <div class="card-header">
+        <div>
+          <p class="card-name">${c.name}</p>
+          <p class="card-title">${c.title}</p>
+        </div>
+        <span class="score-pill ${scoreClass(c.score)}">${c.score}%</span>
+      </div>
+      <p class="card-reason">${c.reason}</p>
+      <div class="tags">${c.tags.map(t=>`<span class="tag">${t}</span>`).join('')}</div>
+      <button
+        class="btn-view-cv ${hasLink ? 'has-link' : 'no-link'}"
+        ${hasLink ? `onclick="openPreview(${i})"` : 'disabled title="No CV link yet"'}
+      >
+        ${hasLink
+          ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> View CV`
+          : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> No CV link`
+        }
+      </button>
+    </div>`;
+  }).join('');
+}
+
+function filter(tier, btn) {
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  render(tier);
+}
+
+// ── Preview page navigation ────────────────────────────────
+function openPreview(index) {
+  const c = candidates[index];
+  currentLink = c.cvLink;
+
+  // Fill header
+  document.getElementById('previewName').textContent  = c.name;
+  document.getElementById('previewTitle').textContent = c.title;
+  const pill = document.getElementById('previewScore');
+  pill.textContent = c.score + '%';
+  pill.className = 'preview-score-pill ' + scoreClass(c.score);
+
+  // Reset loading state
+  const loading = document.getElementById('previewLoading');
+  const frame   = document.getElementById('previewFrame');
+  loading.style.display = 'flex';
+  frame.style.display   = 'none';
+  frame.src = '';
+
+  // Slide in preview, slide out dashboard
+  document.getElementById('page-dashboard').classList.add('slide-out');
+  document.getElementById('page-preview').classList.add('slide-in');
+
+  // Load iframe after transition starts
+  setTimeout(() => { frame.src = toEmbedUrl(currentLink); }, 80);
+}
+
+function closePreview() {
+  // Slide back to dashboard
+  document.getElementById('page-preview').classList.remove('slide-in');
+  document.getElementById('page-dashboard').classList.remove('slide-out');
+
+  // Clear iframe after animation completes
+  setTimeout(() => {
+    document.getElementById('previewFrame').src = '';
+    document.getElementById('previewLoading').style.display = 'flex';
+    document.getElementById('previewFrame').style.display   = 'none';
+  }, 400);
+}
+
+function openInTab() {
+  if (currentLink) window.open(currentLink, '_blank');
+}
+
+// ── Init ──────────────────────────────────────────────────
+render('all');
+</script>
+</body>
+</html>
